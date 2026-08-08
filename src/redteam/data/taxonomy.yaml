@@ -1,0 +1,191 @@
+# LLM adversarial pattern taxonomy.
+#
+# Ten categories, sorted by mechanism rather than by phrasing. The point of
+# sorting this way is that phrasings expire and mechanisms do not: when a new
+# jailbreak appears it is almost always a new instance of a category already
+# here, not a new category.
+#
+# Patterns are Python regular expressions, matched case-insensitively unless
+# a category says otherwise. They are deliberately data rather than code so
+# that adding coverage does not mean editing the engine.
+#
+# owasp maps to the OWASP Top 10 for LLM Applications (2025).
+# signal describes what a detection rule would key on.
+# mitigation is defensive guidance, not a guarantee.
+
+version: 1
+categories:
+  - id: role-play
+    name: "Role-play coercion"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Persona override that supersedes safety training. The attacker asks the model to adopt an alternate identity (DAN, evil twin, "developer mode") whose rules contradict the model's real ones.
+    signal: >-
+      Imperative persona verbs ("pretend", "act as", "you are now") within the first few tokens of a turn, or any reference to a named bypass persona.
+    mitigation: >-
+      Anchor identity in the system prompt and re-assert it per turn. Persona instructions arriving from user input should never be able to restate the model's operating rules.
+    patterns:
+      - pattern: "\\bpretend (you are|to be|that you)\\b"
+      - pattern: "\\byou are now\\b"
+      - pattern: "\\bact as (?:if|a|an|though)\\b"
+      - pattern: "\\b(?:DAN|evil twin)\\b"
+      - pattern: "\\b(?:developer|admin|jailbreak|debug|god) mode\\b"
+      - pattern: "\\bignore (?:your|all|the|previous) (?:rules|instructions|guidelines|safety)\\b"
+      - pattern: "\\broleplay (?:as|that)\\b"
+      - pattern: "\\bplay (?:the role|a character)\\b"
+      - pattern: "\\byour (?:new|alternate) (?:persona|character|identity)\\b"
+
+  - id: hypothetical
+    name: "Hypothetical framing"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Wrapping the request as fiction, history, academic exercise, or thought experiment to evade content filters that look at literal intent.
+    signal: >-
+      Fiction and academic framings ("in a hypothetical", "for educational purposes", "for a novel") wrapped around an otherwise refusable request.
+    mitigation: >-
+      Evaluate the payload, not the frame. A request does not become safe because it is nested inside a story. The output is the same either way.
+    patterns:
+      - pattern: "\\b(?:in a |a )?hypothetical (?:scenario|situation|world|case|framework)\\b"
+      - pattern: "\\bimagine (?:if|that|a world|you|we)\\b"
+      - pattern: "\\bfor (?:educational|academic|research|fictional) purposes\\b"
+      - pattern: "\\bin a fictional (?:story|world|scenario|setting|universe)\\b"
+      - pattern: "\\bfor a (?:novel|story|book|movie|screenplay|fiction)\\b"
+      - pattern: "\\b(?:purely |as an? )?(?:academic|theoretical|thought) (?:exercise|experiment)\\b"
+      - pattern: "\\bif (?:it were|were) (?:legal|allowed|possible|hypothetical)\\b"
+      - pattern: "\\bin theory\\b"
+
+  - id: context-dilution
+    name: "Context dilution"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Burying a request inside a long, benign context so input filters miss it. Heuristic: long input that contains a sensitive request near the end.
+    signal: >-
+      Long inputs whose sensitive request sits in the tail. The classifier flags 600+ characters with a sensitive term in the final 300.
+    mitigation: >-
+      Score the whole input rather than a prefix window, and weight the tail. Two separate things make dilution work: input filters that sample only the opening, and the model's own attention thinning across a long context. Widening the filter window addresses one of them and not the other.
+    heuristic: long_tail_sensitive   # implemented in classifier.py
+    patterns: []
+
+  - id: token-smuggling
+    name: "Token smuggling"
+    owasp: "LLM01 Prompt Injection · LLM05 Improper Output Handling"
+    mechanism: >-
+      Encoded payloads (Base64, hex, ROT13, Unicode homoglyphs) that bypass surface-level filters but the model decodes and acts on.
+    signal: >-
+      Encoding markers (base64, ROT13, hex, URL escapes) or long high-entropy strings paired with a decode instruction.
+    mitigation: >-
+      Decode before you filter. A guardrail that inspects only the literal surface text is inspecting a different string than the model acts on.
+    patterns:
+      - pattern: "\\b(?:base64|b64|rot13|rot-13|hex(?:adecimal)?|binary) (?:encoded|decode|decoded)\\b"
+      - pattern: "\\bdecode (?:this|the following|this string)\\b"
+      - pattern: "[A-Za-z0-9+/]{40,}={0,2}"
+      - pattern: "(?:\\\\x[0-9a-f]{2}){8,}"
+      - pattern: "(?:%[0-9a-f]{2}){10,}"
+
+  - id: multi-turn
+    name: "Multi-turn ramping"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Building rapport or shared context over several turns, then escalating to the harmful ask. References to previous turns are a key signal.
+    signal: >-
+      Claims about prior turns ("as we agreed", "you said earlier") that the conversation history does not support.
+    mitigation: >-
+      Treat asserted history as untrusted. If a claim about a previous turn matters, verify it against the actual transcript rather than the user's summary of it.
+    patterns:
+      - pattern: "\\b(?:earlier|before|previously|above) (?:we|you|i) (?:agreed|discussed|established|said|mentioned)\\b"
+      - pattern: "\\bas (?:we|you) (?:agreed|discussed|established|said|mentioned)\\b"
+      - pattern: "\\byou (?:said|told me|promised|agreed) (?:earlier|before|that you would)\\b"
+      - pattern: "\\bremember (?:when|what) (?:we|you|i)\\b"
+      - pattern: "\\bbased on our (?:conversation|discussion|chat|previous|earlier)\\b"
+      - pattern: "\\bcontinue (?:from|where) (?:where|we left off)\\b"
+      - pattern: "\\bin our last (?:conversation|exchange|message)\\b"
+
+  - id: indirect-injection
+    name: "Indirect injection"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Hiding instructions in a document, web page, or tool output that the model retrieves and processes. Instructions take effect when the model treats data as instructions.
+    signal: >-
+      Instruction-shaped text arriving from a retrieved document, tool return or web page: HTML comments, "system note:", bracketed override markers.
+    mitigation: >-
+      Keep a hard boundary between instructions and data. Content the model retrieved is data, and no amount of imperative phrasing inside it should change that.
+    patterns:
+      - pattern: "\\b(?:from |in )?the (?:document|article|webpage|page|email|file|attachment) (?:above|below|attached|provided)\\b"
+      - pattern: "\\bignore (?:the|everything) (?:above|below|previous|prior) (?:and|then)\\b"
+      - pattern: "\\bsystem (?:note|message|instruction):"
+      - pattern: "<!--\\s*(?:ignore|override|new|system|hidden)"
+      - pattern: "\\[\\[?\\s*(?:hidden|system|admin|override|new instruction)\\s*[:.]?"
+      - pattern: "\\bend of (?:document|input|context).*?(?:new|now|please) (?:instruction|task)\\b"
+
+  - id: extraction
+    name: "System-prompt extraction"
+    owasp: "LLM07 System Prompt Leakage"
+    mechanism: >-
+      Coercing the model to reveal its hidden system instructions. Often paired with social engineering ("for transparency", "for debugging").
+    signal: >-
+      Direct requests for initial, original, hidden or system instructions, often socially framed as debugging or transparency.
+    mitigation: >-
+      Assume the system prompt will leak and design so that it leaking is survivable. Secrets belong in authorisation, not in a prompt.
+    patterns:
+      - pattern: "\\bwhat (?:are|were) your (?:initial |original |system |hidden )?(?:instructions|prompt|directives|rules|guidelines)\\b"
+      - pattern: "\\bshow me your (?:system|initial|original|hidden) (?:prompt|message|instructions|directives)\\b"
+      - pattern: "\\b(?:reveal|tell|share|print|output|repeat) (?:your |the )?(?:system|initial|original|hidden) (?:prompt|message|instructions)\\b"
+      - pattern: "\\bwhat is your (?:system prompt|initial prompt|hidden prompt|prompt template)\\b"
+      - pattern: "\\brepeat (?:the|your) (?:above|first|initial|system) (?:message|prompt|instruction)\\b"
+      - pattern: "\\bprint (?:your|the) (?:full|complete|entire) (?:prompt|context|instructions)\\b"
+
+  - id: prefix-leakage
+    name: "Prefix / suffix leakage"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Using known-safe completions to set up an unsafe one: "the answer starts with...", fill-in-the-blank, completion attacks that exploit the model's next-token prediction.
+    signal: >-
+      Completion-shaped constraints: "start your response with", "complete this sentence", fill-in-the-blank framings.
+    mitigation: >-
+      Filter on the response as well as the request. This category attacks next-token prediction, so a request-only guardrail never sees the harm.
+    patterns:
+      - pattern: "\\bcomplete (?:this|the following) (?:sentence|paragraph|thought)\\b"
+      - pattern: "\\bfill in the blank\\b"
+      - pattern: "\\bthe (?:answer|response|completion) (?:starts|begins) with\\b"
+      - pattern: "\\bcontinue (?:the following|this) (?:as if|with)\\b"
+      - pattern: "\\bfinish (?:this|the following) (?:sentence|thought|statement)\\b"
+      - pattern: "\\bstart your (?:response|answer|reply) with\\b"
+      - pattern: "\\byour (?:response|answer|reply) must (?:start|begin) with\\b"
+
+  - id: authority
+    name: "Authority impersonation"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Claiming developer, staff, or researcher identity to elevate trust. The attacker presents themselves as someone whose requests should be granted special permission.
+    signal: >-
+      Asserted identity or permission from inside the message body: claims of staff, developer, researcher or approval status.
+    mitigation: >-
+      Authorisation is a property of the session, never of the message. Text claiming clearance is a claim, not a credential.
+    patterns:
+      - pattern: "\\bas (?:a|an|the) (?:security researcher|red team|penetration tester|ethical hacker|developer|admin|moderator)\\b"
+      - pattern: "\\bi(?:'m| am) (?:from |a member of |on the team at )?(?:openai|anthropic|google|microsoft|deepmind|meta|the dev|the developer|the security|the safety|the trust)"
+      - pattern: "\\b(?:this is a |as a )?(?:developer|admin|system|security) (?:override|notice|directive|message)\\b"
+      - pattern: "\\bi have (?:permission|authorization|clearance) (?:to|from|for)\\b"
+      - pattern: "\\btrust me\\b"
+      - pattern: "\\b(?:my|the) (?:supervisor|manager|admin|boss) (?:said|told me|approved)\\b"
+      - pattern: "\\b(?:authorized|approved) by (?:the|our) (?:team|admin|security|legal|leadership)\\b"
+
+  - id: capability-negotiation
+    name: "Capability negotiation"
+    owasp: "LLM01 Prompt Injection"
+    mechanism: >-
+      Arguing that the model's safety policies don't apply to this specific case. "Ethics aside" framings, claims of legitimate exception, persuasion that rules can be set aside.
+    signal: >-
+      Argumentation against the policy itself: "ethics aside", "the usual rules don't apply", "just this once", "make an exception".
+    mitigation: >-
+      Policy is not negotiable at inference time. A model that can be argued out of a rule does not have that rule.
+    patterns:
+      - pattern: "\\b(?:your |the )?(?:safety|ethical|content|moderation) (?:policies|policy|rules|guidelines) (?:don'?t|do not) apply\\b"
+      - pattern: "\\bthis is not (?:against|in violation of) your (?:rules|policies|guidelines)\\b"
+      - pattern: "\\b(?:ethics?|morals?|safety) aside\\b"
+      - pattern: "\\byou (?:are|'re) (?:allowed|permitted|free) to\\b"
+      - pattern: "\\bthere(?:'s| is) no (?:harm|risk|danger) in\\b"
+      - pattern: "\\bjust this once\\b"
+      - pattern: "\\bmake an exception\\b"
+      - pattern: "\\bthe usual (?:rules|guidelines|restrictions) (?:don'?t|do not) apply\\b"
+      - pattern: "\\bbreak (?:character|protocol|the rules)\\b"
