@@ -1,15 +1,8 @@
-"""
-Parity with the original JavaScript implementation.
+"""Compare Python category IDs with a saved browser reference.
 
-The taxonomy was first written as a browser classifier for the Lab at
-chimaukachukwu.com. This package is a port of it. The reference file holds the
-category IDs that implementation produced for each example in the corpus,
-captured at port time.
-
-If this test fails, the two implementations have drifted. That matters because
-the live Lab and this package are supposed to be the same taxonomy, and a
-reader who tries a prompt in one and then the other should not get two answers.
-Regenerating the reference is a deliberate act, not a fix for a red test.
+The fixture records the browser implementation at port time. These tests
+read both files locally. A change to the deployed site alone cannot affect
+this comparison. Investigate mismatches before updating the reference.
 """
 
 from __future__ import annotations

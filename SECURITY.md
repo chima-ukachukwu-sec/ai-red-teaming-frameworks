@@ -13,20 +13,19 @@ encrypt, say so in a first message and I will arrange a channel.
 
 ## Scope
 
-This is a portfolio project, not production software. It has no users to
-protect and holds no data. What is in scope is anything that would mislead
-someone reading the output, or that would harm a person running it locally:
+This portfolio project processes text locally. Please report issues that
+could harm someone running it or mislead a reader interpreting the output.
 
-- Command or code injection through file upload or user input
+- Command or code injection through local file contents or text input
 - Path traversal in file handling
 - Dependency vulnerabilities with a practical exploit path
 - Output that could be manipulated by content inside an analysed document
 
-## What this project is not
+## Limits of the classifier
 
-It does not defend against prompt injection. Where an LLM processes untrusted
-input, treat the output as untrusted too. Failure modes I have already tested
-and documented are described in the README rather than hidden.
+The classifier provides evidence for human review. It cannot prevent prompt
+injection. See the [known limitations](README.md#scope-and-privacy) and
+[threat model](docs/threat-model.md) for examples of how a result can mislead.
 
 ## Out of scope
 

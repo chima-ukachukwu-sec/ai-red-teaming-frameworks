@@ -1,10 +1,7 @@
-"""
-Tests for the taxonomy classifier.
+"""Check fixed category examples, library integrity and output behavior.
 
-Two things are being protected here. The first is that known attack shapes keep
-matching the category they belong to, so that editing the pattern library does
-not silently lose coverage. The second is that benign text keeps not matching,
-because a detector that fires on ordinary prompts is worse than none.
+The benign fixture is a negative control. Other ordinary requests can
+match categories, as the fictional classroom example demonstrates.
 """
 
 from __future__ import annotations

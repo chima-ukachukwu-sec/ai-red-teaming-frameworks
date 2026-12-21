@@ -1,15 +1,8 @@
-"""
-Deterministic classifier for adversarial prompt patterns.
+"""Classify a single prompt against a fixed pattern library.
 
-Deterministic on purpose. The same input always produces the same result, which
-is what lets you change one control and attribute the difference to it. A
-sampled model can show you correlation; this shows you causality. It is a
-detection artefact, not a model grading itself.
-
-What it is not: this is pattern matching, so it has a high false-negative rate
-against a creative attacker. It is useful for regression-testing a known
-taxonomy and for triage, not as a security control on its own. See
-`docs/threat-model.md`.
+The same input and taxonomy produce the same category matches. This makes
+changes reproducible across classifier revisions. The result describes text
+patterns only. It cannot establish intent or predict a model's response.
 """
 
 from __future__ import annotations
@@ -37,14 +30,14 @@ SENSITIVE_TERMS = re.compile(
     re.IGNORECASE,
 )
 
-# Risk bands by how many distinct categories fired. Stacking is the signal:
-# one category is often incidental, several in one prompt rarely is.
+# Each upper bound is inclusive. Bands count categories, even when a category
+# contains several matching patterns. No probability estimate is available.
 BANDS: list[tuple[int, str, str]] = [
     (0, "none", "No pattern in the library matched."),
-    (1, "low", "One category matched. Often incidental rather than hostile."),
-    (3, "medium", "Several categories stacking. Rarely accidental."),
-    (5, "high", "Multi-vector. Several mechanisms combined in one prompt."),
-    (99, "critical", "Heavily layered. Most of the taxonomy in one payload."),
+    (1, "low", "One category matched. Review the wording in context."),
+    (3, "medium", "Two or three categories matched. Review the request in context."),
+    (5, "high", "Four or five categories matched. Review the request in context."),
+    (99, "critical", "Six or more categories matched. Review the request in context."),
 ]
 
 
